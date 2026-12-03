@@ -11,18 +11,23 @@ def member_cat(x):
     return (0x6f<=x<=0x77) or (1<=x<=99 and x%10) or (0x79<=x<=0xb3 and (x-0x79)%10!=9)
 # 이 분류 뒤의 2바이트 문자 첫 바이트는 멤버가 아니라 글 (敵の城 → 幅の城 오류)
 TEXT_AFTER={0x34,0x98,0x38,0x76,0x72,0x70,0x29,0x36,0x89,0x9c}
+# 판정 함수와 인자 수. 인자({02}+분류)는 멤버를 읽지 않으므로 바로 뒤 바이트는 글이다 (この城 → の城 오류)
+FUNC={**{x:2 for x in (0xd7,0xd8,0xd9,0xda,0xde,0xdf,0xe1,0xe2,0xe3,0xe5,0xe6,0xe9,0xeb,0xec,0xee,0xef,0xf0)},0xe8:1,0xf1:1,0xf2:1}
 def is_lead(c): return 0x81<=c<=0x9f or 0xe0<=c<=0xfc
 def code_end(s,i):
     """s[i] 에서 시작하는 코드 구간의 끝"""
-    n=len(s)
+    n=len(s); pend=0
     while i<n:
         c=s[i]
         if c==0x02:
             i+=1
             if i<n:
                 x=s[i]; i+=1
+                if x in FUNC: pend=FUNC[x]; continue
+                if pend: pend-=1; continue
                 if member_cat(x) and i<n and s[i]>=0x32 and not (x in TEXT_AFTER and is_lead(s[i])): i+=1
             continue
+        pend=0
         if c==0x01:
             if i+1<n and s[i+1] in b'CJ': i+=4
             else: i+=2

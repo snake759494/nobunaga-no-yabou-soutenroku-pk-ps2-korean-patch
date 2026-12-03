@@ -136,7 +136,7 @@ def put(buf,off,data,cap):
 
 # ---------- 줄바꿈 (열전 18칸)
 def w1(t):
-    return 4 if t.startswith('<') else (0.5 if ord(t)<0x80 else 1)
+    return 4 if t.startswith('<') else (0.5 if t==' ' else 1)   # 공백만 반각, 숫자·기호는 전각으로 들어간다
 def wrap(s,width=18,maxl=4):
     toks=re.findall(r'<[0-9a-f]+>|.',s)
     lines=[[]]; cur=0; i=0
@@ -165,7 +165,34 @@ def cwrap(s,W=18):
         if t==' ' and cur==0: continue
         lines[-1].append(t);cur+=w1(t)
     return NL.join(''.join(l).rstrip(' ') for l in lines)
+QT=re.compile(r'''['"]([^'"]*)['"]''')
+# 설명 상자(18칸×4줄)에 들어갈 때까지 뜻이 바뀌지 않는 범위에서 차례로 줄인다
+SQ=[(r"'([^']*)'",r'「\1」'),(r'(했|였|었|았|렸|졌|갔|왔|겼|켰|됐|냈|섰|났|쳤|꼈|쳤)다고 한다',r'\1다 한다'),(r'라고 (한다|했다|불렸다|전한다|불린다)',r'라 \1'),(r'다고 (전한다|전해진다)',r'다 \1'),
+    (r'\.$',''),(r', ',' '),(r'하였',r'했'),(r'되었',r'됐'),(r'에게서 ',r'에게 '),(r' 등을 ',' 등 '),(r'(했|였|었|았|렸|졌|갔|왔|겼|켰|됐|냈|섰|났|쳤)다 한다$',r'\1다')]
+def boxfit(ko,W=18,L=4):
+    s=re.sub(SQ[0][0],SQ[0][1],ko); c=[s]
+    for a,b in SQ[1:]:
+        if wrap(s,W).count(NL)<L: return wrap(s,W)
+        s=re.sub(a,b,s); c.append(s)
+    for s in c:
+        for f in (wrap,cwrap):
+            if f(s,W).count(NL)<L: return f(s,W)
+    return None
 def lw(l): return sum(w1(t) for t in re.findall(r'<[0-9a-f]+>|.',l))
+def spill(ko,W):
+    """W칸을 넘는 줄의 끝 단어를 다음 줄 앞으로 내린다 (빈 줄·항목 줄은 침범하지 않음)"""
+    L=ko.split(NL); i=0
+    while i<len(L):
+        mv=[]
+        while lw(L[i])>W and ' ' in L[i].strip():
+            h,_,x=L[i].rstrip().rpartition(' '); L[i]=h; mv.insert(0,x)
+        if mv:
+            if i+1<len(L) and re.match(r'[가-힣]',L[i+1]): L[i+1]=' '.join(mv)+' '+L[i+1]
+            else: L.insert(i+1,' '.join(mv))
+        i+=1
+    return NL.join(L)
+OVER=[]
+DLG=bytes([5,5,4])   # 화자별 분기가 있는 글 = 20칸 대사창 → 좁은 상자용 줄바꿈을 하지 않는다
 # ---------- 스크립트 39/40
 def build_script(fid,HC,stat):
     b=entry(fid,e); S=script.strings(b)
@@ -173,7 +200,7 @@ def build_script(fid,HC,stat):
     for k,(ref,jp) in SRC.items():
         if k.startswith('%d:'%fid): jp2key.setdefault(jp,k)
     out=[]
-    for s in S:
+    for si,s in enumerate(S):
         mode='H'; nb=bytearray()
         for x in script.units(s,mode):
             if x[0]=='c': nb+=x[1]; continue
@@ -183,20 +210,39 @@ def build_script(fid,HC,stat):
             if ko is None or k in KEEP:
                 for _,v in parts: nb+=v
                 stat['miss']+=1; continue
-            if fid==40 and jp.count(NL)>=3 and NL not in ko:
-                w_=wrap(ko); ko=w_ if w_.count(NL)<=3 else cwrap(ko)
+            ko=QT.sub(r'「\1」',ko)   # 글꼴에 ＇ ＂ 가 없다
+            if fid==40 and NL in jp and NL not in ko:
+                w_=boxfit(ko)
+                if w_ is None: stat['boxover']+=1; w_=cwrap(ko)
+                ko=w_
             elif fid==39 and NL in jp:
                 jw=max(lw(l) for l in jp.split(NL))
-                if jw<=14 and max(lw(l) for l in ko.split(NL))>jw+0.01:
+                ow=lambda l: sum(4 if t.startswith('<') else 0.5 if ord(t)<128 else 1 for t in re.findall(r'<[0-9a-f]+>|.',l))
+                if jw<=14 and (DLG not in s or 3200<=si<4600 or 4800<=si<4850) and max(ow(l) for l in ko.split(NL))>jw+0.01:   # 문장부호로 생긴 반 칸 차이는 무시
                     r_=wrap(ko.replace(NL,' ').replace('  ',' '),jw-1,99)
                     if jw>=4 and r_.count(NL)+1<=max(4,jp.count(NL)+1): ko=r_; stat['rewrap']+=1
+                elif '<' not in jp and max(lw(l) for l in ko.split(NL))>20.5:   # 도움말·대사 상자 20칸
+                    s_=spill(ko,20.5)
+                    if s_.count(NL)>max(jp.count(NL),ko.count(NL),15 if jp.count(NL)>=6 else 0): stat['spillover']+=1; OVER.append(k)
+                    else: ko=s_; stat['spill']+=1
             elif fid==39 and k and 12958<=int(k[3:])<=12969:
-                ko=re.sub(r'(<[0-9a-f]+>)년 (봄|여름|가을|겨울)[　 ]*',r' ',ko)
+                ko=re.sub(r'(<[0-9a-f]+>)년 (봄|여름|가을|겨울)[　 ]*',r'\1 ',ko)
             nb+=enc(ko,HC,True)
         out.append(bytes(nb))
     return script.pack(out)
 
 # ---------- 시나리오 5~16
+def putrdg(s,k,rdg,ko,HC,stat,ext=False):
+    """히라가나 읽기 칸에 한글 이름을 넣는다"""
+    rk=k+len(rdg)
+    while rk<len(s) and s[rk]==0: rk+=1
+    rc=max(min(rk-k-1,12),len(rdg)) if ext else max(min(rk-k-1,8),len(rdg))   # 이름 외에는 뒤의 0이 수치일 수 있어 원래 길이만
+    b=enc(ko.replace(' ',''),HC)
+    if rk-k-1<len(rdg): stat['rdno']+=1; return
+    stat['rd']+=1
+    if len(b)>rc: stat['rdlong']+=1; RDL.add((ko,rc))
+    put(s,k,b,rc)
+RDL=set(); ONE=set()
 def build_scen(i,HC,stat):
     s=bytearray(entry(i,e))
     P=scen.pairs(bytes(s)); have={p[0] for p in P}; add=[]
@@ -210,7 +256,13 @@ def build_scen(i,HC,stat):
     i=0x5a0; n=len(s); lead=lambda c: 0x81<=c<=0x9f or 0xe0<=c<=0xfc
     while i<n-4:
         if lead(s[i]) and i not in have and not (lead(s[i-2]) and 0x40<=s[i-1]<=0xfc) and not lead(s[i-1]):
-            j=scen.sj_run(bytes(s),i)
+            j=scen.sj_run(bytes(s[i:i+64]),0); j=j and j+i
+            one=j==i+2 and s[i]>=0x88 and not any(s[j:i+9]) and lead(s[i+9])   # 한 글자 지명·성 (堺)
+            if one:
+                m=scen.sj_run(bytes(s[i+9:i+60]),0)
+                if m and scen.is_hira(bytes(s[i+9:i+9+m])):
+                    r=bytes(s[i+9:i+9+m]); ko=kword(dec(r)); stat['one']+=1; ONE.add((dec(bytes(s[i:j])),ko))
+                    put(s,i,enc(ko,HC),8); have.add(i); putrdg(s,i+9,r,ko,HC,stat,True); i+=9+m; continue
             if j and j>i+2:
                 t=dec(bytes(s[i:j])); k=j
                 while k<n and s[k]==0: k+=1
@@ -222,11 +274,7 @@ def build_scen(i,HC,stat):
                 if not ko and rdg and any(ord(c)>=0x4e00 for c in t): ko=kword(dec(rdg))
                 if ko and k>j:
                     put(s,i,enc(ko,HC),k-i-1); have.add(i); stat['scterm2']+=1
-                    if rdg and 'T:'+t not in KO:
-                        rk=m
-                        while rk<n and s[rk]==0: rk+=1
-                        rc=min(rk-k-1,12)
-                        if rc>=len(rdg): put(s,k,enc(ko.replace(' ',''),HC),rc)
+                    if rdg: putrdg(s,k,rdg,ko,HC,stat,'T:'+t not in KO)
                     i=m if rdg else j; continue
         i+=1
     for p in P+add:
@@ -235,11 +283,7 @@ def build_scen(i,HC,stat):
         else: ko=KO.get('T:'+kj)
         if not ko: stat['scmiss']+=1; continue
         put(s,p[0],enc(ko,HC),p[1])
-        if p[1] in (4,8):
-            rk=p[3]+len(p[4])
-            while rk<len(s) and s[rk]==0: rk+=1
-            rc=min(rk-p[3]-1,12)
-            if rc>=len(p[4]): put(s,p[3],enc(ko.replace(' ',''),HC),rc)
+        if scen.is_hira(p[4]): putrdg(s,p[3],p[4],ko,HC,stat,p[1] in (4,8))
     for o in (0x2c,0x41,0x18f,0x1a4):
         j=s.index(b'\0',o); t=dec(bytes(s[o:j])); k='D:'+t[:12]
         if k in KO: put(s,o,enc(KO[k],HC),j-o)
@@ -255,6 +299,10 @@ def split_name(t):
     return None
 def name41(t):
     if 'T:'+t in KO: return KO['T:'+t]
+    for a,b in SUF[:7]:   # 성·관·절 등은 앞부분만 이름으로 읽는다 (館→다테노 오역 방지)
+        if t.endswith(a) and t not in GL:
+            r=GL.get(t[:-len(a)]) or split_name(t[:-len(a)])
+            if r: return r+b
     r=split_name(t)
     if r: return r
     for a,b in SUF:
@@ -382,6 +430,7 @@ def main():
             sec=(len(body)+2047)//2048
             struct.pack_into('<QQQ',e,0x2a7978,lba,lba+sec-1,sec)
             f.seek(ELF_LBA*2048); f.write(e)
+    print('읽기 넘침',sorted(RDL),'한 글자',sorted(ONE))
     print('ok',OUT)
 def relocate(f,lba,size):
     """디렉터리 레코드에서 NB10.NBX 위치·크기 고치기 + PVD 볼륨 크기"""

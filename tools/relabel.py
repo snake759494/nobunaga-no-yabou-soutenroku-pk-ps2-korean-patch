@@ -140,6 +140,7 @@ def apply(i,data):
     for k,t,box in J[i]:
         if i==33: redraw_full(b,k,t)
         elif (i==34 and k==108864) or i==46 or (i==81 and 788000<k<790000): cell(b,k,box,t,imgpatch.SERIF if i==46 else None)
+        elif i==84 and k in (323424,324336): tab(b,k,t)
         elif t.startswith('PAIR:'): redraw_pair(b,k,box[0],t[5:])
         else: relabel(b,k,t,**({'box':box} if box else {}))
     return bytes(b)
@@ -152,4 +153,10 @@ def cell(b,k,box,text,font=None):
     if lf<200: fg=np.minimum(fg*(215/max(lf,1)),255)
     rgb[y0:y1,x0:x1]=bg.astype(np.uint8)
     out=draw(rgb,al,(x0,y0,x1,y1),text,fg,fg*0.85,(0,0,0),font or imgpatch.GOTH,False,stroke=0)
+    imgpatch.encode(b,k,I,out,al)
+def tab(b,k,text):
+    """목록 위 탭(城·軍勢): 글자 없는 왼쪽 세로줄로 바탕을 채우고 다시 쓴다"""
+    rgba,I=tim2.decode(bytes(b),k); rgb=rgba[...,:3].copy(); al=rgba[...,3]; h,w=al.shape
+    rgb[3:h,6:w-6]=rgb[3:h,5:6]
+    out=draw(rgb,al,(8,3,w-8,h),text,np.array([200.,192,160]),np.array([150.,142,112]),(0,0,0),imgpatch.SERIF,False,stroke=0)
     imgpatch.encode(b,k,I,out,al)

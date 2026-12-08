@@ -1,11 +1,11 @@
 {
- "version": "v1.9",
- "asset": "NobunagaSoutenrokuPK_KO_v1.9.xdelta",
- "asset_size": 4625361,
- "asset_sha256": "b4169f913d7adcc91c6e00976ca4e46ec58c5b217bdcc3160ff76eab9cf7a642",
+ "version": "v1.10",
+ "asset": "NobunagaSoutenrokuPK_KO_v1.10.xdelta",
+ "asset_size": 4625401,
+ "asset_sha256": "577e983714f91690b7358ab40f932a119fea47080a2c3176ab1032d8df1e6a85",
  "source_iso_size": 1231945728,
  "source_iso_md5": "9bd9661bb2ca97813dff0bfbaa9a012d",
  "source_iso_sha256": "6a969867d5615b01148a6cbdce63d4513e7977d25cb2ca0a6141e8665f674f0b",
  "result_iso_size": 1484269568,
- "result_iso_sha256": "876835cd0987a3013b6fd766fcfac5528f6a26eb7edaf55986778130901aaf3f"
+ "result_iso_sha256": "f50b2363b24a9ed4a7baa810c1bd6b9e316d5f487f219258ec0641a24d772bf0"
 }

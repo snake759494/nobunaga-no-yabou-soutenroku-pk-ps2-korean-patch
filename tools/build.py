@@ -272,6 +272,7 @@ def build_scen(i,HC,stat):
                 rdg=bytes(s[k:m]) if m and scen.is_hira(bytes(s[k:m])) else None
                 ko=KO.get('T:'+t) or GL.get(t) or SHORT.get(t) or name41(t)
                 if not ko and rdg and any(ord(c)>=0x4e00 for c in t): ko=kword(dec(rdg))
+                if ko: ko=ko.replace(' 국인중','국인중')   # 칸 넘침
                 if ko and k>j:
                     put(s,i,enc(ko,HC),k-i-1); have.add(i); stat['scterm2']+=1
                     if rdg: putrdg(s,k,rdg,ko,HC,stat,'T:'+t not in KO)
